@@ -1,17 +1,21 @@
 require([
     'jquery',
-    'domReady!',
+    'uiRegistry',
+    'Magento_Ui/js/modal/alert',
+    'mage/translate',
     'mage/validation',
-], function ($) {
+    'domReady!',
+], function ($, registry, uiAlert) {
     'use strict';
 
     const $testButton = $('#payment_forumpay_api_test');
-    const baseUrl = $testButton.attr('data-ping-url');
+    const baseUrl = $testButton.attr('data-test-credentials-url');
     if (!baseUrl) {
         return;
     }
 
     const SECRET_MASK = '******';
+    const INVALID_URL_ERROR_CODE = 4022;
 
     const $apiEnvField = $('[id^=payment][id$=_forumpay_payment_environment]');
     const $apiUrlOverrideField = $('[id^=payment][id$=_forumpay_payment_environment_override]');
@@ -148,30 +152,6 @@ require([
     toggleFieldsVisibility(false, fieldsLabel);
 
     const form = $('#config-edit-form');
-    const shouldValidate = fieldsToValidate
-        .map(field => field.triggerFieldId)
-        .some(field => form.find(field).length > 0);
-
-    if (shouldValidate) {
-        form.validate({
-            errorClass: 'mage-error',
-            validClass: 'mage-valid',
-            submitHandler: function (form) {
-                let isValid = true;
-
-                fieldsToValidate.forEach(function (field) {
-                    const $targetField = field.targetFieldId;
-                    if (!$targetField.valid()) {
-                        isValid = false;
-                    }
-                });
-
-                if (isValid) {
-                    form.submit();
-                }
-            }
-        });
-    }
 
     fieldsToValidate.forEach(function (field) {
         $.validator.addMethod(
@@ -197,14 +177,27 @@ require([
         );
     });
 
-    fieldsToValidate.forEach(function (field) {
-        field.targetFieldId.rules(
-            'add',
-            {
-                [field.title]: true
+    // Magento owns this form's validator (system/config/edit.phtml); only add rules to it
+    // so its submit handler stays intact.
+    function addValidationRules() {
+        if (!form.data('validator')) {
+            return;
+        }
+
+        fieldsToValidate.forEach(function (field) {
+            if (field.targetFieldId.length) {
+                field.targetFieldId.rules('add', {
+                    [field.title]: true
+                });
             }
-        );
-    });
+        });
+    }
+
+    if (form.data('validator')) {
+        addValidationRules();
+    } else {
+        registry.get('adminSystemConfig', addValidationRules);
+    }
 
     thresholdFields.forEach(function (field) {
         field.targetFieldId.on('blur', function () {
@@ -238,6 +231,193 @@ require([
     $feePaidBySelect.on('change', toggleMerchantNotice);
     toggleMerchantNotice();
 
+    function escapeHtml(text) {
+        return $('<div>').text(text == null ? '' : String(text)).html();
+    }
+
+    function emphasizeSellPermission(text) {
+        const phrase = $.mage.__('Can perform Payments (can_sell)');
+        const escapedPhrase = escapeHtml(phrase);
+        const replacement = '<strong>' + escapeHtml($.mage.__('Can perform Payments')) +
+            '</strong> (<code>can_sell</code>)';
+
+        return escapeHtml(text).split(escapedPhrase).join(replacement);
+    }
+
+    function headingHtml(text) {
+        return '<div><strong>' + escapeHtml(text) + '</strong></div>';
+    }
+
+    function labeledRow(label, valueHtml) {
+        return '<div><strong>' + escapeHtml(label) + '</strong> ' + valueHtml + '</div>';
+    }
+
+    function detailRow(label, value) {
+        if (value === undefined || value === null || value === '') {
+            return '';
+        }
+
+        return labeledRow(label, escapeHtml(value));
+    }
+
+    const permissionNotices = {
+        MISSING_PERMISSIONS: {
+            messageClass: 'message-error',
+            text: $.mage.__(
+                'This API key cannot sell. Create an API key with Can perform Payments (can_sell) enabled, then use that key here. Checkout will not work until then.'
+            ),
+        },
+        EXCESS_PERMISSIONS: {
+            messageClass: 'message-warning',
+            text: $.mage.__(
+                'This API key has more permissions than Magento needs. Create a new API key with only Can perform Payments (can_sell), then use that key here.'
+            ),
+        },
+        UNKNOWN: {
+            messageClass: 'message-notice',
+            text: $.mage.__('API key permissions could not be verified.'),
+        },
+    };
+
+    function buildPermissionsNoticeHtml(permissionsStatus, permissions) {
+        const notice = permissionNotices[permissionsStatus];
+        if (!notice) {
+            return '';
+        }
+
+        let html = '<div class="message ' + notice.messageClass + '">' +
+            headingHtml($.mage.__('API Key Permissions')) +
+            '<div>' + emphasizeSellPermission(notice.text) + '</div>';
+
+        if (Array.isArray(permissions)) {
+            const list = permissions.length > 0
+                ? permissions.map(function (permission) {
+                    return '<code>' + escapeHtml(permission) + '</code>';
+                }).join(', ')
+                : '<em>' + escapeHtml($.mage.__('none')) + '</em>';
+            html += labeledRow($.mage.__('Enabled permissions:'), list);
+        }
+
+        return html + '</div>';
+    }
+
+    function buildConnectionHtml(response) {
+        const message = response && response.message;
+        const permissionsStatus = response && response.permissions_status;
+        const credentialsOk = message === 'OK';
+        const missingPermissions = permissionsStatus === 'MISSING_PERMISSIONS';
+        const isSuccess = credentialsOk && !missingPermissions;
+        const messageClass = missingPermissions
+            ? 'message-error'
+            : (isSuccess ? 'message-success' : 'message-warning');
+        const heading = missingPermissions
+            ? $.mage.__('API Test Failed')
+            : (isSuccess ? $.mage.__('API Test Successful') : $.mage.__('API Test Results'));
+        const status = missingPermissions
+            ? $.mage.__('This API key cannot sell')
+            : (isSuccess
+                ? $.mage.__('Connected to ForumPay successfully')
+                : $.mage.__('Connection issues detected'));
+
+        return '<div class="message ' + messageClass + '">' +
+            headingHtml(heading) +
+            labeledRow($.mage.__('Server Response:'), escapeHtml(message)) +
+            labeledRow($.mage.__('API Status:'), escapeHtml(status)) +
+            '</div>';
+    }
+
+    // Delivery status values come from the ForumPay webhook notification (last_status).
+    function webhookFailureReason(status, responseCode) {
+        switch (status) {
+            case 'ok':
+                // Delivered with a 2xx response, but the body was not this shop's webhook reply
+                return $.mage.__('Wrong response body');
+            case 'wrong_response_code':
+                return responseCode ? $.mage.__('Wrong response code') + ' (HTTP ' + responseCode + ')' : $.mage.__('Wrong response code');
+            case 'timeout':
+                return $.mage.__('Timeout');
+            case 'connection_error':
+                return $.mage.__('Connection error');
+            case 'system_error':
+                return $.mage.__('System error');
+            default:
+                return $.mage.__('Unknown error');
+        }
+    }
+
+    function buildWebhookHtml(response) {
+        const webhookSuccess = response && response.webhook_success;
+        const webhook = response && response.webhook_ping_response;
+        if (!webhookSuccess || !webhook) {
+            return '';
+        }
+
+        const isSuccess = webhookSuccess === 'OK';
+        let html = '<div class="message ' + (isSuccess ? 'message-success' : 'message-error') + '">' +
+            headingHtml(isSuccess ? $.mage.__('Webhook Test Successful') : $.mage.__('Webhook Test Failed')) +
+            labeledRow($.mage.__('Webhook responded:'), escapeHtml(webhookSuccess));
+
+        if (isSuccess) {
+            return html + '</div>';
+        }
+
+        html += detailRow($.mage.__('Reason:'), webhookFailureReason(webhook.status, webhook.response_code));
+        if (webhook.duration !== undefined && webhook.duration !== null) {
+            html += detailRow($.mage.__('Duration:'), webhook.duration + ' ' + $.mage.__('seconds'));
+        }
+        html += detailRow($.mage.__('Webhook URL:'), webhook.webhook_url);
+
+        if (webhook.response_code) {
+            html += detailRow($.mage.__('Response Code:'), webhook.response_code);
+        }
+
+        if (webhook.response_body) {
+            html += detailRow($.mage.__('Response Body:'), webhook.response_body);
+        }
+
+        return html + '</div>';
+    }
+
+    function showTestResult(title, contentHtml) {
+        uiAlert({
+            title: title,
+            content: contentHtml,
+            modalClass: 'forumpay-api-test-result',
+        });
+    }
+
+    function formatErrorMessage(error) {
+        if (error?.responseJSON?.code === INVALID_URL_ERROR_CODE) {
+            return error.responseJSON.message;
+        }
+
+        const now = new Date();
+        const year = now.getUTCFullYear();
+        const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(now.getUTCDate()).padStart(2, '0');
+        const hours = String(now.getUTCHours()).padStart(2, '0');
+        const minutes = String(now.getUTCMinutes()).padStart(2, '0');
+        const seconds = String(now.getUTCSeconds()).padStart(2, '0');
+        const currentDateTimeUTC = year + '-' + month + '-' + day + ' ' +
+            hours + ':' + minutes + ':' + seconds + ' UTC';
+
+        let message = '';
+
+        if (error?.responseJSON?.code > 0) {
+            message += error.responseJSON.code + ' - ';
+        }
+
+        message += error?.responseJSON?.message ??
+            $.mage.__('Unknown error occurred. Please contact support.');
+        message += '\n\n' + $.mage.__('Date:') + ' ' + currentDateTimeUTC;
+
+        if (error?.responseJSON?.cfray_id) {
+            message += '\n' + $.mage.__('Ray Id:') + ' ' + error.responseJSON.cfray_id;
+        }
+
+        return message;
+    }
+
     $('#payment_forumpay_api_test').on('click', function (e) {
         e.preventDefault();
 
@@ -248,9 +428,8 @@ require([
         var $button = $(this);
         var originalText = $button.text();
         $button.prop('disabled', true);
-        $button.text('Testing ...');
+        $button.text($.mage.__('Testing ...'));
 
-        // You can perform AJAX calls or other logic here
         $.ajax({
             url: baseUrl,
             type: 'POST',
@@ -268,54 +447,26 @@ require([
                 updateTestButtonState();
                 $button.text(originalText);
 
-                const {webhook_success, webhook_ping_response, message} = response || {};
-                const {status, duration, webhook_url, response_code, response_body} = webhook_ping_response || {};
-
-                if (!webhook_success || !webhook_ping_response) {
-                    alert(`Server responded: ${message}`);
-                    return;
-                }
-
-                if (webhook_success === 'OK') {
-                    alert(`Server responded: ${message}\n\nWebhook responded: ${webhook_success}`);
-                    return;
-                }
-
-                alert(`Server responded: ${message}\n\nWebhook responded: ${webhook_success}
-                    Status: ${status}
-                    Duration: ${duration} seconds
-                    Webhook URL: ${webhook_url}
-                    ${response_code ? `Response Code: ${response_code}` : ''}
-                    ${response_body ? `Response Body: ${response_body}` : ''}
-                `);
+                showTestResult(
+                    $.mage.__('API Test Results'),
+                    buildConnectionHtml(response) +
+                    buildPermissionsNoticeHtml(
+                        response && response.permissions_status,
+                        response && response.permissions
+                    ) +
+                    buildWebhookHtml(response)
+                );
             },
             error: function (error) {
                 updateTestButtonState();
                 $button.text(originalText);
-                const now = new Date();
-
-                const year = now.getUTCFullYear();
-                const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-                const day = String(now.getUTCDate()).padStart(2, '0');
-                const hours = String(now.getUTCHours()).padStart(2, '0');
-                const minutes = String(now.getUTCMinutes()).padStart(2, '0');
-                const seconds = String(now.getUTCSeconds()).padStart(2, '0');
-                const currentDateTimeUTC = `${year}-${month}-${day} ${hours}:${minutes}:${seconds} UTC`;
-
-                var message = '';
-
-                if (error?.responseJSON?.code > 0) {
-                    message += error.responseJSON.code + ' - ';
-                }
-
-                message += error?.responseJSON?.message ?? "Unknown error occurred. Please contact support."
-
-                message += "\n\n" + "Date: " + currentDateTimeUTC;
-                if (error?.responseJSON?.cfray_id) {
-                    message += "\n" + "Ray Id: " + error.responseJSON.cfray_id;
-                }
-
-                alert(message);
+                showTestResult(
+                    $.mage.__('API Test Error'),
+                    '<div class="message message-error">' +
+                    headingHtml($.mage.__('API Test Failed')) +
+                    '<div>' + escapeHtml(formatErrorMessage(error)).replace(/\n/g, '<br>') +
+                    '</div></div>'
+                );
             }
         });
     });

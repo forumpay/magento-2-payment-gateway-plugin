@@ -4,14 +4,14 @@ namespace ForumPay\PaymentGateway\Controller\Adminhtml\Gateway;
 
 use ForumPay\PaymentGateway\Exception\ForumPayException;
 use ForumPay\PaymentGateway\Exception\ForumPayHttpException;
-use ForumPay\PaymentGateway\Model\Ping as PingModel;
+use ForumPay\PaymentGateway\Model\TestCredentials as TestCredentialsModel;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Controller\ResultInterface;
 
-class Ping extends Action implements HttpPostActionInterface
+class TestCredentials extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Magento_Config::config';
 
@@ -21,27 +21,27 @@ class Ping extends Action implements HttpPostActionInterface
     private JsonFactory $resultJsonFactory;
 
     /**
-     * @var PingModel
+     * @var TestCredentialsModel
      */
-    private PingModel $ping;
+    private TestCredentialsModel $testCredentials;
 
     /**
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
-     * @param PingModel $ping
+     * @param TestCredentialsModel $testCredentials
      */
     public function __construct(
         Context $context,
         JsonFactory $resultJsonFactory,
-        PingModel $ping
+        TestCredentialsModel $testCredentials
     ) {
         parent::__construct($context);
         $this->resultJsonFactory = $resultJsonFactory;
-        $this->ping = $ping;
+        $this->testCredentials = $testCredentials;
     }
 
     /**
-     * Execute ping request and return JSON response.
+     * Test API credentials and return JSON response.
      *
      * @return ResultInterface
      */
@@ -51,12 +51,12 @@ class Ping extends Action implements HttpPostActionInterface
 
         try {
             $params = $this->getRequestParams();
-            $pingResponse = $this->ping->executeWithParams($params);
+            $testResponse = $this->testCredentials->executeWithParams($params);
 
-            $webhookPingResponse = $pingResponse->getWebhookPingResponse();
+            $webhookPingResponse = $testResponse->getWebhookPingResponse();
             $payload = [
-                'message' => $pingResponse->getMessage(),
-                'webhook_success' => $pingResponse->getWebhookSuccess(),
+                'message' => $testResponse->getMessage(),
+                'webhook_success' => $testResponse->getWebhookSuccess(),
                 'webhook_ping_response' => $webhookPingResponse ? [
                     'status' => $webhookPingResponse->getStatus(),
                     'duration' => $webhookPingResponse->getDuration(),
@@ -64,12 +64,15 @@ class Ping extends Action implements HttpPostActionInterface
                     'response_code' => $webhookPingResponse->getResponseCode(),
                     'response_body' => $webhookPingResponse->getResponseBody(),
                 ] : null,
+                'permissions_status' => $testResponse->getPermissionsStatus(),
+                'permissions' => $testResponse->getPermissions(),
             ];
 
             return $result->setData($payload);
         } catch (ForumPayException $e) {
             return $result->setHttpResponseCode(400)->setData([
                 'message' => $e->getMessage(),
+                'code' => $e->getCode(),
             ]);
         } catch (ForumPayHttpException $e) {
             return $result->setHttpResponseCode($e->getHttpCode())->setData([

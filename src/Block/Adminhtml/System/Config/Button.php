@@ -27,7 +27,7 @@ class Button extends Field
     }
 
     /**
-     * Custom Button for Ping
+     * Custom button for testing API credentials
      *
      * @param AbstractElement $element
      *
@@ -35,9 +35,9 @@ class Button extends Field
      */
     protected function _getElementHtml(AbstractElement $element)
     {
-        $pingUrl = $this->getUrl('forumpay/gateway/ping');
+        $testCredentialsUrl = $this->getUrl('forumpay/gateway/testcredentials');
         $html = '<button id="payment_forumpay_api_test" type="button" class="scalable"'
-            . ' data-ping-url="' . $this->escapeHtmlAttr($pingUrl) . '"'
+            . ' data-test-credentials-url="' . $this->escapeHtmlAttr($testCredentialsUrl) . '"'
             . ' data-saved-override="'
             . $this->escapeHtmlAttr($this->forumPayConfig->getApiUrlOverride()) . '"'
             . ' style="background-color: #eb5202; color: #fff; border: 0">';

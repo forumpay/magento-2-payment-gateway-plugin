@@ -12,12 +12,13 @@
     <preference for="ForumPay\PaymentGateway\Api\GetCurrencyListInterface" type="ForumPay\PaymentGateway\Model\GetCurrencyList" />
     <preference for="ForumPay\PaymentGateway\Api\GetCurrencyRatesInterface" type="ForumPay\PaymentGateway\Model\GetCurrencyRates" />
     <preference for="ForumPay\PaymentGateway\Api\Data\RatesInterface" type="ForumPay\PaymentGateway\Model\Data\Rates" />
+    <preference for="ForumPay\PaymentGateway\Api\Data\WebhookPingResponseFactoryInterface"
+                type="ForumPay\PaymentGateway\Model\Data\WebhookPingResponseFactory" />
     <preference for="ForumPay\PaymentGateway\Api\StartPaymentInterface" type="ForumPay\PaymentGateway\Model\StartPayment" />
     <preference for="ForumPay\PaymentGateway\Api\CheckPaymentInterface" type="ForumPay\PaymentGateway\Model\CheckPayment" />
     <preference for="ForumPay\PaymentGateway\Api\CancelPaymentInterface" type="ForumPay\PaymentGateway\Model\CancelPayment" />
     <preference for="ForumPay\PaymentGateway\Api\WebhookInterface" type="ForumPay\PaymentGateway\Model\Webhook" />
     <preference for="ForumPay\PaymentGateway\Api\RestoreCartInterface" type="ForumPay\PaymentGateway\Model\RestoreCart" />
-    <preference for="ForumPay\PaymentGateway\Api\PingInterface" type="ForumPay\PaymentGateway\Model\Ping" />
     <preference for="ForumPay\PaymentGateway\Api\GetWalletAppsInterface" type="ForumPay\PaymentGateway\Model\GetWalletApps" />
     <preference for="ForumPay\PaymentGateway\Api\Security\PaymentRouteAccessValidatorInterface"
                 type="ForumPay\PaymentGateway\Model\Security\PaymentRouteAccessValidator" />

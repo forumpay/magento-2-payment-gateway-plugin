@@ -55,7 +55,7 @@ Enable module by setting **Enabled** to '**Yes**'.
    Dropdown lets you switch between 'Production' and 'Sandbox' modes.
    Use 'Production' for processing real transactions in a live environment and
    'Sandbox' for safe testing without financial implications.
-3. **API User / Merchant Id**
+3. **API User**
    This is our identifier that we need to access the payment system.
    It can be found in your **Profile**.
    [Go to profile >](https://dashboard.forumpay.com/pay/userPaymentGateway.api_settings)

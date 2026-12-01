@@ -194,10 +194,10 @@ class Data extends AbstractHelper
      */
     public function getApiUrlOverride(): string
     {
-        return (string) $this->scopeConfig->getValue(
+        return trim((string) $this->scopeConfig->getValue(
             self::XML_PATH_PAYMENT_ENVIRONMENT_OVERRIDE,
             ScopeInterface::SCOPE_STORE
-        );
+        ));
     }
 
     /**
@@ -443,10 +443,10 @@ class Data extends AbstractHelper
      */
     public function getWebhookUrl()
     {
-        return $this->scopeConfig->getValue(
+        return trim((string) $this->scopeConfig->getValue(
             self::XML_PATH_WEBHOOK_URL,
             ScopeInterface::SCOPE_STORE
-        );
+        ));
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace ForumPay\PaymentGateway\Model\Config\Backend;
 
 use ForumPay\PaymentGateway\Helper\Data;
+use ForumPay\PaymentGateway\Helper\UrlValidator;
 use Magento\Framework\App\Config\Value;
 use Magento\Framework\Exception\LocalizedException;
 
@@ -14,6 +15,11 @@ class ValidateEnvironmentOverride extends Value
     private Data $forumPayConfig;
 
     /**
+     * @var UrlValidator
+     */
+    private UrlValidator $urlValidator;
+
+    /**
      * @param \Magento\Framework\Model\Context $context
      * @param \Magento\Framework\Registry $registry
      * @param \Magento\Framework\App\Config\ScopeConfigInterface $config
@@ -22,6 +28,7 @@ class ValidateEnvironmentOverride extends Value
      * @param \Magento\Framework\Model\ResourceModel\AbstractResource|null $resource
      * @param \Magento\Framework\Data\Collection\AbstractDb|null $resourceCollection
      * @param array $data
+     * @param UrlValidator|null $urlValidator
      */
     public function __construct(
         \Magento\Framework\Model\Context $context,
@@ -31,14 +38,16 @@ class ValidateEnvironmentOverride extends Value
         Data $forumPayConfig,
         \Magento\Framework\Model\ResourceModel\AbstractResource $resource = null,
         \Magento\Framework\Data\Collection\AbstractDb $resourceCollection = null,
-        array $data = []
+        array $data = [],
+        ?UrlValidator $urlValidator = null
     ) {
         $this->forumPayConfig = $forumPayConfig;
+        $this->urlValidator = $urlValidator ?? new UrlValidator();
         parent::__construct($context, $registry, $config, $cacheTypeList, $resource, $resourceCollection, $data);
     }
 
     /**
-     * Require API credentials when the custom environment URL changes.
+     * Require an HTTPS URL, and API credentials when the custom environment URL changes.
      *
      * @return $this
      * @throws LocalizedException
@@ -47,6 +56,11 @@ class ValidateEnvironmentOverride extends Value
     {
         $postedOverride = trim((string) $this->getValue());
         $savedOverride = trim((string) $this->getOldValue());
+        $this->setValue($postedOverride);
+
+        if ($postedOverride !== '' && ($error = $this->urlValidator->apiUrlError($postedOverride)) !== null) {
+            throw new LocalizedException($error);
+        }
 
         if (!$this->forumPayConfig->requiresExplicitCredentials($postedOverride, $savedOverride)) {
             return parent::beforeSave();

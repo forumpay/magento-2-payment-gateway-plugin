@@ -1,0 +1,23 @@
+.modal-popup.forumpay-api-test-result .modal-inner-wrap {
+    max-width: 50rem;
+}
+
+.modal-popup.forumpay-api-test-result .modal-content {
+    word-break: break-word;
+}
+
+.modal-popup.forumpay-api-test-result .message {
+    margin-bottom: 1.5rem;
+}
+
+.modal-popup.forumpay-api-test-result .message:last-child {
+    margin-bottom: 0;
+}
+
+.modal-popup.forumpay-api-test-result .message > div + div {
+    margin-top: 0.6rem;
+}
+
+.modal-popup.forumpay-api-test-result code {
+    word-break: normal;
+}

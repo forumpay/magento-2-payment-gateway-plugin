@@ -2,5 +2,6 @@
 <page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
     <head>
         <script src="ForumPay_PaymentGateway::js/admin-gateway-settings.js"/>
+        <css src="ForumPay_PaymentGateway::css/admin-gateway-settings.css"/>
     </head>
 </page>

@@ -8,6 +8,7 @@ use ForumPay\PaymentGateway\Exception\TransactionDetailsMissingException;
 use ForumPay\PaymentGateway\Model\Data\Payer\Payer;
 use ForumPay\PaymentGateway\Model\Logger\ForumPayLogger;
 use ForumPay\PaymentGateway\PHPClient\Http\Exception\ApiExceptionInterface;
+use ForumPay\PaymentGateway\PHPClient\Response\MeResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\PingResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\RequestKycResponse;
 use Magento\Framework\Api\AttributeValueFactory;
@@ -15,6 +16,7 @@ use Magento\Framework\Api\ExtensionAttributesFactory;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
+use Magento\Framework\HTTP\PhpEnvironment\RemoteAddress;
 use Magento\Framework\Model\Context;
 use Magento\Framework\Registry;
 use Magento\Sales\Model\Order;
@@ -29,6 +31,7 @@ use ForumPay\PaymentGateway\PHPClient\Response\GetRateResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetRatesResponse;
 use ForumPay\PaymentGateway\PHPClient\Response\GetWalletAppsResponse;
 use ForumPay\PaymentGateway\Helper\Data;
+use ForumPay\PaymentGateway\Helper\UrlValidator;
 use ForumPay\PaymentGateway\PHPClient\Response\StartPaymentResponse;
 
 /**
@@ -37,6 +40,10 @@ use ForumPay\PaymentGateway\PHPClient\Response\StartPaymentResponse;
 class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
 {
     public const PAYMENT_METHOD_CODE = 'forumpay';
+
+    private const PAYER_IP_CONFIG_HINT = 'Starting payment without payer_ip. ForumPay rejects the payment if the '
+        . 'account requires the payer IP. If the store is behind a proxy or load balancer, configure '
+        . 'alternativeHeaders/trustedProxies of Magento\Framework\HTTP\PhpEnvironment\RemoteAddress in di.xml.';
 
     /**
      * @var string
@@ -54,9 +61,9 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
     protected $_isGateway = true;
 
     /**
-     * @var PaymentGatewayApiInterface
+     * @var PaymentGatewayApiInterface|null
      */
-    private PaymentGatewayApiInterface $apiClient;
+    private ?PaymentGatewayApiInterface $apiClient = null;
 
     /**
      * @var Data
@@ -79,6 +86,16 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
     private \Magento\Framework\App\ProductMetadataInterface $productMetadata;
 
     /**
+     * @var UrlValidator
+     */
+    private UrlValidator $urlValidator;
+
+    /**
+     * @var RemoteAddress
+     */
+    private RemoteAddress $remoteAddress;
+
+    /**
      * ForumPay payment method constructor
      *
      * @param Context $context
@@ -92,6 +109,8 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
      * @param OrderManager $orderManager
      * @param \Magento\Framework\App\ProductMetadataInterface $productMetadata
      * @param ForumPayLogger $forumPayLogger
+     * @param UrlValidator $urlValidator
+     * @param RemoteAddress $remoteAddress
      */
     public function __construct(
         Context                    $context,
@@ -104,18 +123,16 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
         Data                       $forumPayConfig,
         OrderManager               $orderManager,
         \Magento\Framework\App\ProductMetadataInterface $productMetadata,
-        ForumPayLogger $forumPayLogger
+        ForumPayLogger $forumPayLogger,
+        UrlValidator $urlValidator,
+        RemoteAddress $remoteAddress
     ) {
         $this->forumPayConfig = $forumPayConfig;
         $this->orderManager = $orderManager;
         $this->psrLogger = $forumPayLogger;
         $this->productMetadata = $productMetadata;
-
-        $this->apiClient = $this->initApiClient(
-            $forumPayConfig->getApiUrl(),
-            $forumPayConfig->getMerchantApiUser(),
-            $forumPayConfig->getMerchantApiSecret(),
-        );
+        $this->urlValidator = $urlValidator;
+        $this->remoteAddress = $remoteAddress;
 
         parent::__construct(
             $context,
@@ -171,6 +188,32 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             $apiSecret,
         )->ping($webhookUrl);
     }
+
+    /**
+     * Fetch the authenticated API key profile, including permissions.
+     *
+     * @param string $apiEnv
+     * @param string $apiKey
+     * @param string $apiSecret
+     * @param string $apiUrlOverride
+     * @return MeResponse
+     */
+    public function getMe(
+        string $apiEnv,
+        string $apiKey,
+        string $apiSecret,
+        string $apiUrlOverride
+    ): MeResponse {
+        $override = trim($apiUrlOverride);
+        $apiUrl = $override !== '' ? $override : $apiEnv;
+
+        return $this->initApiClient(
+            $apiUrl,
+            $apiKey,
+            $apiSecret,
+        )->getMe();
+    }
+
     /**
      * This method initiates a KYC request by sending an email to request a KYC via an API call.
      *
@@ -180,7 +223,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
      */
     public function requestKyc(): RequestKycResponse
     {
-        return $this->apiClient->requestKyc($this->orderManager->getOrderCustomerEmail());
+        return $this->getApiClient()->requestKyc($this->orderManager->getOrderCustomerEmail());
     }
 
     /**
@@ -200,7 +243,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             );
         }
 
-        return $this->apiClient->getCurrencyList($currency);
+        return $this->getApiClient()->getCurrencyList($currency);
     }
 
     /**
@@ -221,7 +264,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             throw new QuoteIsNotActiveException(__("Quote is not active. Order is already created."));
         }
 
-        return $this->apiClient->getRate(
+        return $this->getApiClient()->getRate(
             $this->forumPayConfig->getPosId(),
             $quote->getQuoteCurrencyCode(),
             number_format($quote->getGrandTotal(), 2, '.', ''),
@@ -251,7 +294,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             throw new QuoteIsNotActiveException(__("Quote is not active. Order is already created."));
         }
 
-        return $this->apiClient->getRates(
+        return $this->getApiClient()->getRates(
             $this->forumPayConfig->getPosId(),
             $quote->getQuoteCurrencyCode(),
             number_format($quote->getGrandTotal(), 2, '.', ''),
@@ -288,7 +331,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             $this->forumPayConfig->getNewOrderStatus()
         );
 
-        $response = $this->apiClient->startPayment(
+        $response = $this->getApiClient()->startPayment(
             $this->forumPayConfig->getPosId(),
             $order->getOrderCurrencyCode(),
             $paymentId,
@@ -296,7 +339,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             $currency,
             $order->getIncrementId(),
             $this->forumPayConfig->isAcceptZeroConfirmations() ? 'true' : 'false',
-            $this->getOrderRemoteIp($order),
+            $this->getOrderRemoteIp(),
             $order->getCustomerEmail(),
             $order->getCustomerIsGuest()
                 ? 'guest-order-id_' . $order->getId() . '_' . $this->forumPayConfig->getInstallationId()
@@ -352,7 +395,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
             );
         }
 
-        $response = $this->apiClient->checkPayment(
+        $response = $this->getApiClient()->checkPayment(
             $this->forumPayConfig->getPosId(),
             $transactionDetails['currency'],
             $paymentId,
@@ -400,7 +443,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
     {
         $transactionDetails = $this->orderManager->getTransactionAdditionalInformation($paymentId);
 
-        $response = $this->apiClient->cancelPayment(
+        $response = $this->getApiClient()->cancelPayment(
             $this->forumPayConfig->getPosId(),
             $transactionDetails['currency'],
             $paymentId,
@@ -431,7 +474,7 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
      */
     public function getWalletApps(): GetWalletAppsResponse
     {
-        return $this->apiClient->getWalletApps();
+        return $this->getApiClient()->getWalletApps();
     }
 
     /**
@@ -460,33 +503,45 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
     }
 
     /**
-     * Combines all available IP address and try to filter out a public one.
+     * Resolve the payer IP with Magento's trusted remote address, or null to start the payment without it.
      *
-     * @param \Magento\Sales\Model\Order $order
-     * @return string
-     * @throws ForumPayException
+     * @return string|null
      */
-    private function getOrderRemoteIp(\Magento\Sales\Model\Order $order): string
+    private function getOrderRemoteIp(): ?string
     {
-        $remoteAddressesList =
-            preg_split("/,/", $order->getRemoteIp(), -1, PREG_SPLIT_NO_EMPTY)
-            + preg_split("/,/", $order->getXForwardedFor() ?? '', -1, PREG_SPLIT_NO_EMPTY);
-
-        if (!count($remoteAddressesList)) {
-            throw new ForumPayException(__('You IP address could not be determined'));
+        $remoteAddress = $this->remoteAddress->getRemoteAddress();
+        if (!$remoteAddress) {
+            $this->psrLogger->warning(
+                'Can not get payer_ip with getRemoteAddress(). ' . self::PAYER_IP_CONFIG_HINT
+            );
+            return null;
         }
 
-        foreach ($remoteAddressesList as $remoteAddress) {
-            if (filter_var(
-                $remoteAddress,
-                FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-            )) {
-                return $remoteAddress;
-            }
+        if (!$this->isPublicIp($remoteAddress)) {
+            $this->psrLogger->warning(
+                'getRemoteAddress() returns a private or reserved IP address instead of the public address of the payer. '
+                . self::PAYER_IP_CONFIG_HINT,
+                ['remote_address' => $remoteAddress]
+            );
+            return null;
         }
 
-        return $remoteAddressesList[0];
+        return $remoteAddress;
+    }
+
+    /**
+     * Check whether an IP is valid and not private or reserved.
+     *
+     * @param string $ip
+     * @return bool
+     */
+    private function isPublicIp(string $ip): bool
+    {
+        return filter_var(
+            $ip,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        ) !== false;
     }
 
     /**
@@ -533,6 +588,38 @@ class ForumPay extends \Magento\Payment\Model\Method\AbstractMethod
         $maximumOrderValue = (1 + $percentage / 100) * $total;
 
         return round($maximumOrderValue, 2);
+    }
+
+    /**
+     * Create the API client from the saved settings on first use, so a saved custom environment URL that
+     * is no longer allowed (e.g. http:// saved before HTTPS was required) fails the request with a clear
+     * error instead of a fatal error on every plugin request.
+     *
+     * @return PaymentGatewayApiInterface
+     * @throws ForumPayException
+     */
+    private function getApiClient(): PaymentGatewayApiInterface
+    {
+        if ($this->apiClient !== null) {
+            return $this->apiClient;
+        }
+
+        $apiUrlOverride = trim((string) $this->forumPayConfig->getApiUrlOverride());
+        if ($apiUrlOverride !== '' && ($error = $this->urlValidator->apiUrlError($apiUrlOverride)) !== null) {
+            throw new ForumPayException(
+                $error,
+                null,
+                UrlValidator::INVALID_URL_ERROR_CODE
+            );
+        }
+
+        $this->apiClient = $this->initApiClient(
+            trim((string) $this->forumPayConfig->getApiUrl()),
+            (string) $this->forumPayConfig->getMerchantApiUser(),
+            (string) $this->forumPayConfig->getMerchantApiSecret()
+        );
+
+        return $this->apiClient;
     }
 
     /**

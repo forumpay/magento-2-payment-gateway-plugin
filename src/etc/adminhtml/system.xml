@@ -18,7 +18,7 @@
 					<comment>ForumPay environment.</comment>
 				</field>
 				<field id="merchant_api_user" translate="label" type="text" sortOrder="15" showInDefault="1" showInWebsite="1" showInStore="0">
-					<label>API user / Merchant Id</label>
+					<label>API user</label>
 					<backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
 					<frontend_model>ForumPay\PaymentGateway\Block\Adminhtml\System\Config\MerchantApiUser</frontend_model>
 					<comment>You can generate API key in your ForumPay Account.</comment>
@@ -37,12 +37,13 @@
 				</field>
                 <field id="webhook_url" translate="label" type="text" sortOrder="17" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Webhook URL</label>
+                    <backend_model>ForumPay\PaymentGateway\Model\Config\Backend\ValidateWebhookUrl</backend_model>
                     <frontend_model>ForumPay\PaymentGateway\Block\Adminhtml\System\Config\WebhookComment</frontend_model>
                 </field>
                 <field id="payment_environment_override" translate="label" sortOrder="17" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Custom environment URL</label>
                     <backend_model>ForumPay\PaymentGateway\Model\Config\Backend\ValidateEnvironmentOverride</backend_model>
-                    <comment><![CDATA[Optional: URL to the API server. This value will override the default setting. Only used for debugging.]]></comment>
+                    <comment><![CDATA[Optional: HTTPS URL to the API server. This value will override the default setting. Only used for debugging.]]></comment>
                 </field>
                 <field id="ping_button" translate="label" type="button" sortOrder="17" showInDefault="1" showInWebsite="1" showInStore="1">
                     <comment>Click the button to check credentials and connection to ForumPay server. No order will be created.</comment>
